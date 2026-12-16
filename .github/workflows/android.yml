@@ -50,8 +50,19 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      # Günlük build.log dosyasına da yazılır; hata olursa aşağıdaki adım yalnızca hata satırlarını özetler.
       - name: Debug APK derle
-        run: gradle assembleDebug --stacktrace --no-daemon
+        run: |
+          set -o pipefail
+          gradle assembleDebug --stacktrace --no-daemon --console=plain 2>&1 | tee build.log
+
+      # Başarısız olursa: uzun yığın izi yerine yalnızca asıl hata satırlarını gösterir (ör. "e: file:///...Foo.kt:12:5 ...").
+      - name: Hata özeti (yalnızca başarısızlıkta)
+        if: failure()
+        run: |
+          echo "===== DERLEME HATALARI (bu bölümü kopyalayıp gönderin) ====="
+          grep -E "^e: |error:|What went wrong|Execution failed|Could not " -A2 build.log | head -n 80 || true
+          echo "============================================================"
 
       - name: APK'yı yükle
         uses: actions/upload-artifact@v4
@@ -59,3 +70,10 @@ jobs:
           name: AIAjan-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Derleme günlüğünü yükle (başarısızlıkta)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
