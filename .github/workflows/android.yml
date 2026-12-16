@@ -1,0 +1,61 @@
+name: Android APK derle
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      # Telefondan yükleyenler için kolaylık: depo kökünde bir .zip varsa ve proje dosyaları
+      # kökte yoksa, zip içindeki projeyi köke açar. Normal (dosyalar kökte) kullanımda atlanır.
+      - name: Zip ile yüklenen projeyi aç (gerekirse)
+        run: |
+          if [ ! -f settings.gradle.kts ]; then
+            ZIP=$(ls ./*.zip 2>/dev/null | head -n1 || true)
+            if [ -n "$ZIP" ]; then
+              mkdir -p _zip && unzip -q -o "$ZIP" -d _zip
+              SRC=$(dirname "$(find _zip -name settings.gradle.kts | head -n1)")
+              cp -a "$SRC"/. .
+              echo "Proje $ZIP dosyasından açıldı."
+            else
+              echo "settings.gradle.kts bulunamadı ve kökte .zip yok." >&2
+              exit 1
+            fi
+          fi
+
+      - name: JDK 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # ubuntu-latest üzerinde Android SDK hazır gelir; lisansları kabul edip gerekli paketleri garantiye alıyoruz.
+      - name: Android SDK paketlerini hazırla
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Gradle kur
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Debug APK derle
+        run: gradle assembleDebug --stacktrace --no-daemon
+
+      - name: APK'yı yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: AIAjan-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
